@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sea Battle Solver</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚓</text></svg>">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0a1628; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; min-height: 100vh; }
+
+header {
+  background: #0d1f3c;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 2px solid #1a3a6b;
+}
+header h1 { font-size: 1.3rem; color: #fff; }
+
+.fleet-status {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ship-badge {
+  font-size: 0.75rem;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid #334155;
+  color: #94a3b8;
+  background: #1e293b;
+}
+.ship-badge.sunk {
+  background: #1f2937;
+  color: #4b5563;
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+main {
+  display: flex;
+  gap: 20px;
+  padding: 20px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* ── Grid ── */
+.grid-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+.grid-container {
+  display: grid;
+  grid-template-columns: 28px repeat(10, 44px);
+  grid-template-rows: 28px repeat(10, 44px);
+  gap: 2px;
+}
+
+.axis-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.cell {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  position: relative;
+  transition: transform 0.1s;
+  border: 1px solid #1a3a5c;
+  background: #0d2440;
+}
+.cell:hover { transform: scale(1.08); z-index: 10; }
+.cell.miss {
+  background: #1e293b !important;
+  color: #475569;
+  cursor: default;
+}
+.cell.miss::after { content: '•'; font-size: 1.4rem; color: #334155; }
+.cell.hit {
+  background: #dc2626 !important;
+  color: #fff;
+  cursor: default;
+}
+.cell.hit::after { content: '✕'; font-size: 1rem; }
+.cell.sunk {
+  background: #1f2937 !important;
+  color: #374151;
+  cursor: default;
+  border-color: #374151;
+}
+.cell.sunk::after { content: '✕'; font-size: 1rem; color: #4b5563; }
+.cell.cleared {
+  background: #111827 !important;
+  cursor: default;
+  border-color: #1f2937;
+}
+.cell.cleared::after { content: ''; }
+.cell.recommended {
+  outline: 3px solid #fbbf24;
+  outline-offset: -2px;
+  animation: pulse 1.2s infinite;
+}
+@keyframes pulse {
+  0%, 100% { outline-color: #fbbf24; }
+  50%       { outline-color: #f97316; }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.cell-prob {
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: rgba(255,255,255,0.75);
+  pointer-events: none;
+  line-height: 1;
+}
+
+/* ── Sink controls ── */
+.controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: opacity 0.15s;
+}
+button:hover { opacity: 0.85; }
+button:disabled { opacity: 0.35; cursor: default; }
+.btn-red    { background: #dc2626; color: #fff; }
+.btn-blue   { background: #2563eb; color: #fff; }
+.btn-orange { background: #ea580c; color: #fff; }
+.btn-gray   { background: #374151; color: #e0e0e0; }
+.btn-green  { background: #059669; color: #fff; }
+
+/* ── Side panel ── */
+.side-panel { flex: 1; display: flex; flex-direction: column; gap: 16px; min-width: 260px; }
+
+.card {
+  background: #0d1f3c;
+  border: 1px solid #1a3a6b;
+  border-radius: 12px;
+  padding: 16px;
+}
+.card h3 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #475569;
+  margin-bottom: 12px;
+}
+
+/* Recommendation */
+.rec-big {
+  font-size: 2rem;
+  font-weight: 900;
+  color: #fbbf24;
+  text-align: center;
+  padding: 6px 0;
+  letter-spacing: 0.05em;
+}
+.rec-sub {
+  font-size: 0.8rem;
+  color: #64748b;
+  text-align: center;
+  margin-top: 4px;
+}
+.rec-focused {
+  background: rgba(220,38,38,0.1);
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  color: #f87171;
+  text-align: center;
+  margin-top: 8px;
+}
+
+/* Pending hits */
+.hits-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.hit-chip {
+  background: rgba(220,38,38,0.2);
+  border: 1px solid #dc2626;
+  color: #f87171;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* Fleet remaining */
+.fleet-grid { display: flex; flex-direction: column; gap: 6px; }
+.fleet-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.fleet-row .squares { display: flex; gap: 2px; }
+.sq {
+  width: 14px; height: 14px; border-radius: 2px;
+  background: #2563eb; border: 1px solid #3b82f6;
+}
+.fleet-row.done .sq { background: #1f2937; border-color: #374151; }
+.fleet-row.done span { color: #4b5563; text-decoration: line-through; }
+
+/* Log */
+.shot-log { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.log-entry {
+  font-size: 0.78rem;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #0f2137;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.log-entry .tag-hit  { color: #f87171; }
+.log-entry .tag-miss { color: #475569; }
+.log-entry .tag-sunk { color: #34d399; }
+
+/* Mode banner */
+.mode-banner {
+  text-align: center;
+  font-size: 0.85rem;
+  padding: 8px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.mode-normal  { background: rgba(37,99,235,0.15); color: #60a5fa; border: 1px solid #2563eb; }
+.mode-focused { background: rgba(220,38,38,0.15); color: #f87171; border: 1px solid #dc2626; }
+</style>
+</head>
+<body>
+
+<header>
+  <span style="font-size:1.4rem;">⚓</span>
+  <h1>Sea Battle Solver</h1>
+  <div class="fleet-status" id="fleet-status"></div>
+</header>
+
+<main>
+  <!-- Grid -->
+  <div class="grid-panel">
+    <div class="grid-container" id="grid-container"></div>
+    <div class="controls">
+      <button class="btn-orange" id="btn-sink" onclick="sinkSelected()" disabled>Sink Ship (mark hits as sunk)</button>
+      <button class="btn-blue"   onclick="fetchHeatmap()">Recalculate</button>
+      <button class="btn-gray"   onclick="undoLast()">Undo Last</button>
+      <button class="btn-gray"   onclick="resetGame()">New Game</button>
+    </div>
+    <div style="font-size:0.75rem;color:#475569;text-align:center;margin-top:4px;">
+      Click cycles: <b style="color:#64748b;">Miss → Hit → Clear</b>
+    </div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side-panel">
+
+    <div class="card" id="rec-card">
+      <h3>Best Shot</h3>
+      <div id="rec-content">
+        <div class="rec-big" id="rec-cell">—</div>
+        <div class="rec-sub" id="rec-prob"></div>
+        <div id="rec-focused-note"></div>
+      </div>
+    </div>
+
+    <div id="mode-banner" class="mode-banner mode-normal">Probability mode — no active hits</div>
+
+    <div class="card">
+      <h3>Pending Hits (not yet sunk)</h3>
+      <div class="hits-row" id="hits-row"></div>
+      <button class="btn-orange" style="width:100%;margin-top:4px;" id="btn-sink2" onclick="sinkSelected()" disabled>Mark as Sunk</button>
+    </div>
+
+    <div class="card">
+      <h3>Fleet Remaining</h3>
+      <div class="fleet-grid" id="fleet-grid"></div>
+    </div>
+
+    <div class="card">
+      <h3>Shot Log</h3>
+      <div class="shot-log" id="shot-log"></div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const ROWS = 10, COLS = 10;
+const ROW_LABELS = ['A','B','C','D','E','F','G','H','I','J'];
+const FLEET_DEF = [4, 3,3, 2,2,2, 1,1,1,1];  // sorted desc
+
+let state = {
+  hits:    [],   // [[r,c], ...]  unsunk hits
+  misses:  [],   // [[r,c], ...]
+  sunk:    [],   // [[[r,c],...], ...]  each sunk ship's cells
+  remaining_fleet: [...FLEET_DEF],
+};
+let log = [];
+let recommendation = null;
+let heatmap = {};
+
+// ── Grid build ─────────────────────────────────────────────────────────────
+function buildGrid() {
+  const container = document.getElementById('grid-container');
+  container.innerHTML = '';
+
+  // Top-left corner empty
+  const corner = document.createElement('div');
+  container.appendChild(corner);
+
+  // Column headers 1-10
+  for (let c = 0; c < COLS; c++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'axis-label';
+    lbl.textContent = c + 1;
+    container.appendChild(lbl);
+  }
+
+  // Rows
+  for (let r = 0; r < ROWS; r++) {
+    const rowLbl = document.createElement('div');
+    rowLbl.className = 'axis-label';
+    rowLbl.textContent = ROW_LABELS[r];
+    container.appendChild(rowLbl);
+
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.id = `cell-${r}-${c}`;
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      cell.addEventListener('click', onCellClick);
+      container.appendChild(cell);
+    }
+  }
+}
+
+// ── Cell click ─────────────────────────────────────────────────────────────
+// Click cycles: unknown → miss → hit → unknown
+function onCellClick(e) {
+  const r = parseInt(this.dataset.r);
+  const c = parseInt(this.dataset.c);
+  const status = cellStatus(r, c);
+
+  if (status === 'sunk' || status === 'cleared') return;
+
+  if (status === 'unknown') {
+    markMiss(r, c);
+  } else if (status === 'miss') {
+    // upgrade miss → hit
+    state.misses = state.misses.filter(h => !(h[0]===r && h[1]===c));
+    const idx = log.findLastIndex(e => e.type==='miss' && e.r===r && e.c===c);
+    if (idx !== -1) log.splice(idx, 1);
+    markHit(r, c);
+  } else if (status === 'hit') {
+    // clear hit back to unknown
+    state.hits = state.hits.filter(h => !(h[0]===r && h[1]===c));
+    const idx = log.findLastIndex(e => e.type==='hit' && e.r===r && e.c===c);
+    if (idx !== -1) log.splice(idx, 1);
+    refreshUI();
+  }
+}
+
+function cellStatus(r, c) {
+  if (state.hits.some(h => h[0]===r && h[1]===c))   return 'hit';
+  if (state.misses.some(h => h[0]===r && h[1]===c)) return 'miss';
+  for (const ship of state.sunk) {
+    if (ship.some(h => h[0]===r && h[1]===c)) return 'sunk';
+  }
+  // cleared = buffer of sunk ships
+  for (const ship of state.sunk) {
+    const buf = bufferZone(ship);
+    if (buf.some(h => h[0]===r && h[1]===c)) return 'cleared';
+  }
+  return 'unknown';
+}
+
+function bufferZone(cells) {
+  const shipSet = new Set(cells.map(([r,c]) => `${r},${c}`));
+  const buf = [];
+  for (const [r,c] of cells) {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr===0 && dc===0) continue;
+        const nr=r+dr, nc=c+dc;
+        if (nr>=0 && nr<ROWS && nc>=0 && nc<COLS && !shipSet.has(`${nr},${nc}`)) {
+          if (!buf.some(b => b[0]===nr && b[1]===nc)) buf.push([nr,nc]);
+        }
+      }
+    }
+  }
+  return buf;
+}
+
+function markHit(r, c) {
+  if (state.hits.some(h => h[0]===r && h[1]===c)) return;
+  state.hits.push([r, c]);
+  log.push({ type:'hit', r, c, label: ROW_LABELS[r] + (c+1) });
+  refreshUI();
+}
+
+function markMiss(r, c) {
+  if (state.misses.some(h => h[0]===r && h[1]===c)) return;
+  state.misses.push([r, c]);
+  log.push({ type:'miss', r, c, label: ROW_LABELS[r] + (c+1) });
+  refreshUI();
+}
+
+function sinkSelected() {
+  if (state.hits.length === 0) return;
+  const shipCells = [...state.hits];
+  const sz = shipCells.length;
+
+  // Block if no ship of this size remains in the fleet
+  if (!state.remaining_fleet.includes(sz)) {
+    alert(`No size-${sz} ships left in the fleet! Check your hits or undo a previous sink.`);
+    return;
+  }
+
+  state.sunk.push(shipCells);
+  state.hits = [];
+  state.remaining_fleet.splice(state.remaining_fleet.indexOf(sz), 1);
+
+  log.push({ type:'sunk', cells: shipCells.map(([r,c]) => ROW_LABELS[r]+(c+1)).join(',') });
+  refreshUI();
+  fetchHeatmap();
+}
+
+function undoLast() {
+  if (log.length === 0) return;
+  const last = log.pop();
+  if (last.type === 'hit') {
+    state.hits = state.hits.filter(h => !(h[0]===last.r && h[1]===last.c));
+  } else if (last.type === 'miss') {
+    state.misses = state.misses.filter(h => !(h[0]===last.r && h[1]===last.c));
+  } else if (last.type === 'sunk') {
+    const ship = state.sunk.pop();
+    state.hits = [...ship];
+    const sz = ship.length;
+    state.remaining_fleet.push(sz);
+    state.remaining_fleet.sort((a,b) => b - a);
+  }
+  refreshUI();
+}
+
+function resetGame() {
+  state = { hits:[], misses:[], sunk:[], remaining_fleet:[...FLEET_DEF] };
+  log = [];
+  recommendation = null;
+  heatmap = {};
+  refreshUI();
+}
+
+// ── Fetch heatmap ──────────────────────────────────────────────────────────
+async function fetchHeatmap() {
+  setRecLoading(true);
+  try {
+    const res = await fetch('/api/heatmap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state)
+    });
+    const data = await res.json();
+    heatmap = data.probs || {};
+    recommendation = data.recommendation;
+  } catch(e) {
+    console.error(e);
+  }
+  setRecLoading(false);
+  refreshUI();
+}
+
+function setRecLoading(loading) {
+  const recCell = document.getElementById('rec-cell');
+  const recProb = document.getElementById('rec-prob');
+  const recNote = document.getElementById('rec-focused-note');
+  if (loading) {
+    recCell.innerHTML = '<span style="display:inline-block;width:32px;height:32px;border:4px solid #1e3a5f;border-top-color:#fbbf24;border-radius:50%;animation:spin 0.7s linear infinite;vertical-align:middle;"></span>';
+    recProb.textContent = 'Calculating…';
+    recNote.innerHTML = '';
+  }
+}
+
+// ── UI refresh ─────────────────────────────────────────────────────────────
+function refreshUI() {
+  updateCells();
+  updateRecommendation();
+  updateHitsPanel();
+  updateFleetPanel();
+  updateLog();
+  updateFleetStatus();
+
+  const hasSink = state.hits.length > 0;
+  document.getElementById('btn-sink').disabled  = !hasSink;
+  document.getElementById('btn-sink2').disabled = !hasSink;
+}
+
+function cellColor(prob) {
+  // Blue gradient: low prob = dark, high prob = bright cyan/yellow
+  if (prob <= 0)  return '#0d2440';
+  if (prob < 10)  return '#0d3a5c';
+  if (prob < 20)  return '#0e4d6e';
+  if (prob < 35)  return '#0f6080';
+  if (prob < 50)  return '#1a7a8a';
+  if (prob < 65)  return '#2a9d8f';
+  if (prob < 80)  return '#e9c46a';
+  return '#f4a261';
+}
+
+function updateCells() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const el = document.getElementById(`cell-${r}-${c}`);
+      if (!el) continue;
+      const status = cellStatus(r, c);
+      el.className = 'cell';
+      el.style.background = '';
+      el.style.color = '';
+      el.innerHTML = '';
+      el.title = '';
+
+      if (status === 'hit') {
+        el.classList.add('hit');
+      } else if (status === 'miss') {
+        el.classList.add('miss');
+      } else if (status === 'sunk') {
+        el.classList.add('sunk');
+      } else if (status === 'cleared') {
+        el.classList.add('cleared');
+      } else {
+        // Unknown — show heatmap
+        const idx = r * COLS + c;
+        const prob = heatmap[idx] || 0;
+        el.style.background = cellColor(prob);
+        el.title = prob > 0 ? `${prob}%` : '';
+        if (prob > 0) {
+          const pct = document.createElement('span');
+          pct.className = 'cell-prob';
+          pct.textContent = `${prob}%`;
+          el.appendChild(pct);
+        }
+      }
+
+      // Highlight recommendation
+      if (recommendation && recommendation.r === r && recommendation.c === c
+          && status === 'unknown') {
+        el.classList.add('recommended');
+      }
+    }
+  }
+}
+
+function updateRecommendation() {
+  const recCell = document.getElementById('rec-cell');
+  const recProb = document.getElementById('rec-prob');
+  const recNote = document.getElementById('rec-focused-note');
+  const banner  = document.getElementById('mode-banner');
+
+  if (!recommendation) {
+    recCell.textContent = '—';
+    recProb.textContent = '';
+    recNote.innerHTML = '';
+    banner.textContent = 'Calculating…';
+    banner.className = 'mode-banner mode-normal';
+    return;
+  }
+
+  const { r, c, focused, prob } = recommendation;
+  recCell.textContent = ROW_LABELS[r] + (c + 1);
+  recProb.textContent = prob ? `${prob}% probability` : '';
+
+  if (focused) {
+    recNote.innerHTML = '<div class="rec-focused">🎯 Focused — finishing active hit</div>';
+    banner.textContent = 'Focused mode — finishing active ship';
+    banner.className = 'mode-banner mode-focused';
+  } else {
+    recNote.innerHTML = '';
+    banner.textContent = 'Probability mode — no active hits';
+    banner.className = 'mode-banner mode-normal';
+  }
+}
+
+function updateHitsPanel() {
+  const row = document.getElementById('hits-row');
+  row.innerHTML = '';
+  for (const [r,c] of state.hits) {
+    const chip = document.createElement('div');
+    chip.className = 'hit-chip';
+    chip.textContent = ROW_LABELS[r] + (c + 1);
+    row.appendChild(chip);
+  }
+  if (state.hits.length === 0) {
+    row.innerHTML = '<span style="font-size:0.8rem;color:#475569;">No pending hits</span>';
+  }
+}
+
+function updateFleetPanel() {
+  const grid = document.getElementById('fleet-grid');
+  grid.innerHTML = '';
+
+  // Count remaining vs sunk
+  const remaining = [...state.remaining_fleet];
+  const sunkSizes = state.sunk.map(s => s.length);
+
+  // Build display from original fleet
+  const allShips = [...FLEET_DEF];
+  // For each sunk size, mark one ship as sunk
+  const sunkUsed = [...sunkSizes];
+
+  for (const sz of allShips) {
+    const row = document.createElement('div');
+    const idx = sunkUsed.indexOf(sz);
+    const isSunk = idx !== -1;
+    if (isSunk) sunkUsed.splice(idx, 1);
+
+    row.className = `fleet-row${isSunk ? ' done' : ''}`;
+
+    const squaresDiv = document.createElement('div');
+    squaresDiv.className = 'squares';
+    for (let i = 0; i < sz; i++) {
+      const sq = document.createElement('div');
+      sq.className = 'sq';
+      squaresDiv.appendChild(sq);
+    }
+    row.appendChild(squaresDiv);
+
+    const label = document.createElement('span');
+    label.textContent = `Size ${sz}${isSunk ? ' — SUNK' : ''}`;
+    row.appendChild(label);
+
+    grid.appendChild(row);
+  }
+}
+
+function updateLog() {
+  const logEl = document.getElementById('shot-log');
+  logEl.innerHTML = '';
+  for (let i = log.length - 1; i >= 0; i--) {
+    const entry = log[i];
+    const div = document.createElement('div');
+    div.className = 'log-entry';
+    if (entry.type === 'hit') {
+      div.innerHTML = `<span class="tag-hit">HIT</span> ${entry.label}`;
+    } else if (entry.type === 'miss') {
+      div.innerHTML = `<span class="tag-miss">MISS</span> ${entry.label}`;
+    } else if (entry.type === 'sunk') {
+      div.innerHTML = `<span class="tag-sunk">SUNK</span> ${entry.cells}`;
+    }
+    logEl.appendChild(div);
+  }
+}
+
+function updateFleetStatus() {
+  const el = document.getElementById('fleet-status');
+  el.innerHTML = `<span style="font-size:0.8rem;color:#64748b;">${state.remaining_fleet.length} ships left · ${state.sunk.length} sunk</span>`;
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+buildGrid();
+refreshUI();
+</script>
+
+<!-- Instructions tooltip -->
+<div style="position:fixed;bottom:16px;left:16px;background:#0d1f3c;border:1px solid #1a3a6b;border-radius:10px;padding:12px 16px;font-size:0.75rem;color:#64748b;max-width:220px;">
+  <strong style="color:#94a3b8;">How to use:</strong><br>
+  <b>1 click</b> = Miss (dot)<br>
+  <b>2 clicks</b> = Hit (red X)<br>
+  <b>3 clicks</b> = Clear back to empty<br>
+  After hits: press <b>Mark as Sunk</b><br>
+  Press <b>Recalculate</b> to refresh heatmap
+</div>
+
+</body>
+</html>
